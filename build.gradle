@@ -86,6 +86,8 @@ neoForge {
             sourceSet sourceSets.main
         }
     }
+
+    accessTransformers.from 'src/main/resources/META-INF/accesstransformer.cfg'
 }
 
 configurations {

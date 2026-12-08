@@ -26,7 +26,9 @@ import me.shedaniel.rei.api.client.plugins.REIClientPlugin;
 import me.shedaniel.rei.api.client.registry.category.CategoryRegistry;
 import me.shedaniel.rei.api.client.registry.display.DisplayCategory;
 import me.shedaniel.rei.api.client.registry.display.DisplayRegistry;
+import me.shedaniel.rei.api.client.registry.screen.ClickArea;
 import me.shedaniel.rei.api.client.registry.screen.ExclusionZones;
+import me.shedaniel.rei.api.client.registry.screen.ScreenRegistry;
 import me.shedaniel.rei.api.common.category.CategoryIdentifier;
 import me.shedaniel.rei.api.common.display.Display;
 import me.shedaniel.rei.api.common.entry.EntryIngredient;
@@ -101,6 +103,33 @@ public final class EFReiClientPlugin implements REIClientPlugin {
         if (EFRecipeViewer.showElectricCategory()) {
             registry.add(new EFRecipeViewerReiDisplay(EFMachineKind.FURNACE, EFEnergyModule.ELECTRIC));
         }
+    }
+
+    @Override
+    public void registerScreens(ScreenRegistry registry) {
+        registry.registerClickArea(EvolvingMachineScreen.class, context -> {
+            if (!inside(context.getScreen(), context.getMousePosition(), 78, 32, 28, 23)) {
+                return ClickArea.Result.fail();
+            }
+            return switch (context.getScreen().getMenu().kind()) {
+                case FURNACE -> ClickArea.Result.success().category(CategoryIdentifier.of("minecraft", "plugins/smelting"));
+                case BLAST_FURNACE -> ClickArea.Result.success().category(CategoryIdentifier.of("minecraft", "plugins/blasting"));
+                case SMOKER -> ClickArea.Result.success().category(CategoryIdentifier.of("minecraft", "plugins/smoking"));
+                default -> ClickArea.Result.fail();
+            };
+        });
+        registry.registerClickArea(EvolvingBrewingStandScreen.class, context -> {
+            if (!inside(context.getScreen(), context.getMousePosition(), 97, 16, 14, 30)) {
+                return ClickArea.Result.fail();
+            }
+            return ClickArea.Result.success().category(CategoryIdentifier.of("minecraft", "plugins/brewing"));
+        });
+    }
+
+    private static boolean inside(AbstractContainerScreen<?> screen, Point mouse, int x, int y, int width, int height) {
+        int relX = mouse.getX() - screen.getGuiLeft();
+        int relY = mouse.getY() - screen.getGuiTop();
+        return relX >= x && relX < x + width && relY >= y && relY < y + height;
     }
 
     @Override

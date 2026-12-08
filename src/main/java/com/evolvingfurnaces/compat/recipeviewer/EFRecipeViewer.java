@@ -134,6 +134,16 @@ public final class EFRecipeViewer {
         return EvolvingMachineItem.withLevel(EFItems.item(kind), tier.level());
     }
 
+    public static void focusLevel(EFMachineKind kind, int level) {
+        List<EFMachineTier> levels = EFTierManager.listClient(kind).levels();
+        for (int i = 0; i < levels.size(); i++) {
+            if (levels.get(i).level() == level) {
+                INDEX.put(kind, i);
+                return;
+            }
+        }
+    }
+
     public static int indexOf(EFMachineKind kind, EFMachineTier tier) {
         List<EFMachineTier> levels = EFTierManager.listClient(kind).levels();
         for (int i = 0; i < levels.size(); i++) {
