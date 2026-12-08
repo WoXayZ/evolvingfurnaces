@@ -12,20 +12,23 @@ import com.evolvingfurnaces.registry.EFItems;
 import com.evolvingfurnaces.tier.EFMachineKind;
 import com.evolvingfurnaces.tier.EFMachineTier;
 import com.evolvingfurnaces.tier.EFTierManager;
+import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.EmiEntrypoint;
 import dev.emi.emi.api.EmiPlugin;
 import dev.emi.emi.api.EmiRegistry;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.recipe.EmiRecipeCategory;
+import dev.emi.emi.api.stack.Comparison;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.Widget;
 import dev.emi.emi.api.widget.WidgetHolder;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.BlastFurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
@@ -33,7 +36,7 @@ import net.minecraft.client.gui.screens.inventory.FurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.SmokerScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.renderer.Rect2i;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 @EmiEntrypoint
@@ -44,6 +47,9 @@ public final class EFEmiPlugin implements EmiPlugin {
 
     @Override
     public void register(EmiRegistry registry) {
+        for (EFMachineKind kind : EFMachineKind.values()) {
+            registry.setDefaultComparison(EFItems.item(kind), tierComparison());
+        }
         for (EFMachineKind kind : EFMachineKind.values()) {
             if (!EFConfig.enabled(kind)) {
                 continue;
@@ -73,6 +79,16 @@ public final class EFEmiPlugin implements EmiPlugin {
         registry.addExclusionArea(BlastFurnaceScreen.class, EFEmiPlugin::vanillaExclusion);
         registry.addExclusionArea(SmokerScreen.class, EFEmiPlugin::vanillaExclusion);
         registry.addExclusionArea(BrewingStandScreen.class, EFEmiPlugin::vanillaExclusion);
+    }
+
+    private static Comparison tierComparison() {
+        return Comparison.compareData(stack -> {
+            ItemStack item = stack.getItemStack();
+            if (!(item.getItem() instanceof EvolvingMachineItem)) {
+                return "";
+            }
+            return EvolvingMachineItem.levelOf(item) + ":" + EvolvingMachineItem.moduleOf(item).getSerializedName();
+        });
     }
 
     private static void addModuleCategory(EmiRegistry registry, EFEnergyModule module) {
@@ -118,7 +134,7 @@ public final class EFEmiPlugin implements EmiPlugin {
         }
 
         @Override
-        public ResourceLocation getId() {
+        public Identifier getId() {
             return module.installed()
                     ? EFConstants.id("recipe_viewer/" + module.getSerializedName())
                     : EFConstants.id("recipe_viewer/" + kind.id());
@@ -148,7 +164,11 @@ public final class EFEmiPlugin implements EmiPlugin {
 
         @Override
         public List<EmiStack> getOutputs() {
-            return List.of(EmiStack.of(EFRecipeViewer.currentStack(kind)));
+            List<EmiStack> stacks = new ArrayList<>();
+            for (EFMachineTier tier : EFTierManager.listClient(kind).levels()) {
+                stacks.add(EmiStack.of(EvolvingMachineItem.withLevel(EFItems.item(kind), tier.level())));
+            }
+            return stacks;
         }
 
         @Override
@@ -163,7 +183,22 @@ public final class EFEmiPlugin implements EmiPlugin {
 
         @Override
         public void addWidgets(WidgetHolder widgets) {
+            focusHoveredTier();
             widgets.add(new ViewerWidget(kind, module));
+        }
+
+        private void focusHoveredTier() {
+            var interaction = EmiApi.getHoveredStack(false);
+            if (interaction == null || interaction.isEmpty()) {
+                return;
+            }
+            for (EmiStack stack : interaction.getStack().getEmiStacks()) {
+                ItemStack item = stack.getItemStack();
+                if (item.getItem() instanceof EvolvingMachineItem machine && machine.kind() == kind) {
+                    EFRecipeViewer.focusLevel(kind, EvolvingMachineItem.levelOf(item));
+                    return;
+                }
+            }
         }
     }
 
@@ -183,7 +218,7 @@ public final class EFEmiPlugin implements EmiPlugin {
         }
 
         @Override
-        public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
             if (module.installed()) {
                 EFRecipeViewer.drawModule(graphics, Minecraft.getInstance().font, module, mouseX, mouseY);
             } else {

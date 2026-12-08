@@ -14,6 +14,7 @@ import com.evolvingfurnaces.tier.EFMachineTier;
 import com.evolvingfurnaces.tier.EFTierManager;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
@@ -22,6 +23,9 @@ import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
+import mezz.jei.api.gui.handlers.IGuiClickableArea;
+import mezz.jei.api.ingredients.subtypes.ISubtypeInterpreter;
+import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotView;
@@ -36,6 +40,7 @@ import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
+import mezz.jei.api.registration.ISubtypeRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
@@ -147,17 +152,46 @@ public final class EFJeiPlugin implements IModPlugin {
     }
 
     @Override
+    public void registerItemSubtypes(ISubtypeRegistration registration) {
+        ISubtypeInterpreter<ItemStack> interpreter = (stack, context) -> {
+            if (context == UidContext.Ingredient) {
+                return null;
+            }
+            return EvolvingMachineItem.levelOf(stack) + ":" + EvolvingMachineItem.moduleOf(stack).getSerializedName();
+        };
+        for (EFMachineKind kind : EFMachineKind.values()) {
+            registration.registerSubtypeInterpreter(EFItems.item(kind), interpreter);
+        }
+    }
+
+    @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addGuiContainerHandler(EvolvingMachineScreen.class, new IGuiContainerHandler<>() {
             @Override
             public List<Rect2i> getGuiExtraAreas(EvolvingMachineScreen screen) {
                 return screen.guiExtraAreas();
             }
+
+            @Override
+            public Collection<IGuiClickableArea> getGuiClickableAreas(EvolvingMachineScreen screen, double mouseX, double mouseY) {
+                IGuiClickableArea area = switch (screen.getMenu().kind()) {
+                    case FURNACE -> IGuiClickableArea.createBasic(78, 32, 28, 23, RecipeTypes.SMELTING, RecipeTypes.SMELTING_FUEL);
+                    case BLAST_FURNACE -> IGuiClickableArea.createBasic(78, 32, 28, 23, RecipeTypes.BLASTING, RecipeTypes.BLASTING_FUEL);
+                    case SMOKER -> IGuiClickableArea.createBasic(78, 32, 28, 23, RecipeTypes.SMOKING, RecipeTypes.SMOKING_FUEL);
+                    default -> null;
+                };
+                return area == null ? List.of() : List.of(area);
+            }
         });
         registration.addGuiContainerHandler(EvolvingBrewingStandScreen.class, new IGuiContainerHandler<>() {
             @Override
             public List<Rect2i> getGuiExtraAreas(EvolvingBrewingStandScreen screen) {
                 return screen.guiExtraAreas();
+            }
+
+            @Override
+            public Collection<IGuiClickableArea> getGuiClickableAreas(EvolvingBrewingStandScreen screen, double mouseX, double mouseY) {
+                return List.of(IGuiClickableArea.createBasic(97, 16, 14, 30, RecipeTypes.BREWING));
             }
         });
         addVanillaExtraAreas(registration, FurnaceScreen.class);
@@ -302,14 +336,15 @@ public final class EFJeiPlugin implements IModPlugin {
                     slotX += EFRecipeViewer.SLOT_STEP;
                 }
             }
-            builder.addSlot(RecipeIngredientRole.OUTPUT, EFRecipeViewer.MACHINE_X, EFRecipeViewer.COST_Y)
-                    .setSlotName("result")
-                    .add(EvolvingMachineItem.withLevel(EFItems.item(pageKind()), shown.level()));
+            var result = builder.addSlot(RecipeIngredientRole.OUTPUT, EFRecipeViewer.MACHINE_X, EFRecipeViewer.COST_Y)
+                    .setSlotName("result");
+            for (EFMachineTier tier : levels) {
+                result.add(EvolvingMachineItem.withLevel(EFItems.item(pageKind()), tier.level()));
+            }
         }
 
         @Override
         public void onDisplayedIngredientsUpdate(EFMachineTier recipe, List<IRecipeSlotDrawable> slots, IFocusGroup focuses) {
-            syncFocus(focuses);
             showTier(slots, shownTier(recipe));
         }
 

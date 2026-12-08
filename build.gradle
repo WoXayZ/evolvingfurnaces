@@ -76,6 +76,8 @@ neoForge {
             sourceSet sourceSets.main
         }
     }
+
+    accessTransformers.from 'src/main/resources/META-INF/accesstransformer.cfg'
 }
 
 configurations {
@@ -92,6 +94,8 @@ dependencies {
     compileOnly("me.shedaniel:RoughlyEnoughItems-neoforge:${project.rei_version}")
 
     compileOnly("maven.modrinth:jade:${project.jade_version}")
+
+    compileOnly("maven.modrinth:TfSvU3a3:${project.emi_version}")
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
@@ -116,8 +120,6 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 }
 
 sourceSets.main.resources.srcDir generateModMetadata
-// EMI has no published NeoForge 26.1 artifact. Keep the source, but do not compile it.
-sourceSets.main.java.exclude 'com/evolvingfurnaces/compat/recipeviewer/emi/**'
 neoForge.ideSyncTask generateModMetadata
 
 publishing {
