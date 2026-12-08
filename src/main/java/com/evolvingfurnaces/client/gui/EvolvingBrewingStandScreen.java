@@ -118,6 +118,7 @@ public class EvolvingBrewingStandScreen extends AbstractContainerScreen<Evolving
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderBackground(graphics);
         applyLayout();
         super.render(graphics, mouseX, mouseY, partialTick);
         if (infoOpen) {

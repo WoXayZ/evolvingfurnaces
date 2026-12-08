@@ -4,7 +4,7 @@ import com.evolvingfurnaces.registry.EFMenus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.BrewingStandMenu;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
@@ -13,7 +13,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionBrewing;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
-public class EvolvingBrewingStandMenu extends AbstractContainerMenu {
+public class EvolvingBrewingStandMenu extends BrewingStandMenu {
 
     private final EvolvingBrewingStandBlockEntity stand;
     private final ContainerData data;
@@ -25,24 +25,31 @@ public class EvolvingBrewingStandMenu extends AbstractContainerMenu {
             EvolvingBrewingStandBlockEntity stand,
             ContainerData data
     ) {
-        super(EFMenus.BREWING_STAND.get(), containerId);
+        super(containerId, inventory, stand, data);
+        this.menuType = EFMenus.BREWING_STAND.get();
         this.stand = stand;
         this.data = data;
         this.blockPos = stand.getBlockPos();
-        addSlot(new PotionSlot(stand, 0, 56, 51));
-        addSlot(new PotionSlot(stand, 1, 79, 58));
-        addSlot(new PotionSlot(stand, 2, 102, 51));
-        addSlot(new IngredientSlot(stand, 3, 79, 17));
-        addSlot(new FuelSlot(stand, 4, 17, 17));
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inventory, col + row * 9 + 9, 8 + col * 18, 84 + row * 18));
-            }
-        }
-        for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inventory, col, 8 + col * 18, 142));
-        }
-        addDataSlots(data);
+        install(new PotionSlot(stand, 0, 56, 51), 0);
+        install(new PotionSlot(stand, 1, 79, 58), 1);
+        install(new PotionSlot(stand, 2, 102, 51), 2);
+        install(new IngredientSlot(stand, 3, 79, 17), 3);
+        install(new FuelSlot(stand, 4, 17, 17), 4);
+    }
+
+    @Override
+    public int getFuel() {
+        return data.get(2);
+    }
+
+    @Override
+    public int getBrewingTicks() {
+        return data.get(0);
+    }
+
+    private void install(Slot slot, int index) {
+        slot.index = index;
+        slots.set(index, slot);
     }
 
     public EvolvingBrewingStandMenu(int containerId, Inventory inventory, net.minecraft.network.FriendlyByteBuf buffer) {

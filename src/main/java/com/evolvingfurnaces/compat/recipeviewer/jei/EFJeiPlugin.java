@@ -13,13 +13,21 @@ import com.evolvingfurnaces.tier.EFMachineKind;
 import com.evolvingfurnaces.tier.EFMachineTier;
 import com.evolvingfurnaces.tier.EFTierManager;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
+import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
+import mezz.jei.api.gui.handlers.IGuiClickableArea;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
+import mezz.jei.api.ingredients.subtypes.IIngredientSubtypeInterpreter;
+import mezz.jei.api.ingredients.subtypes.UidContext;
+import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
+import mezz.jei.api.gui.ingredient.IRecipeSlotView;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.helpers.IJeiHelpers;
 import mezz.jei.api.recipe.IFocusGroup;
@@ -27,10 +35,10 @@ import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
+import mezz.jei.api.registration.ISubtypeRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
-import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -48,16 +56,9 @@ import org.jetbrains.annotations.Nullable;
 @JeiPlugin
 public final class EFJeiPlugin implements IModPlugin {
 
-    private static IJeiRuntime runtime;
-
     @Override
     public ResourceLocation getPluginUid() {
         return EFConstants.id("recipe_viewer");
-    }
-
-    @Override
-    public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
-        runtime = jeiRuntime;
     }
 
     @Override
@@ -82,19 +83,20 @@ public final class EFJeiPlugin implements IModPlugin {
     public void registerRecipes(IRecipeRegistration registration) {
         for (EFMachineKind kind : EFMachineKind.values()) {
             if (EFConfig.enabled(kind)) {
-                registration.addRecipes(EFRecipeViewerJeiCategory.type(kind), EFTierManager.listClient(kind).levels());
+                registration.addRecipes(EFRecipeViewerJeiCategory.type(kind), onePage(kind));
             }
         }
         if (EFRecipeViewer.showGeneratorCategory()) {
-            registration.addRecipes(
-                    EFRecipeViewerJeiCategory.GENERATOR_TYPE,
-                    EFTierManager.listClient(EFMachineKind.FURNACE).levels());
+            registration.addRecipes(EFRecipeViewerJeiCategory.GENERATOR_TYPE, onePage(EFMachineKind.FURNACE));
         }
         if (EFRecipeViewer.showElectricCategory()) {
-            registration.addRecipes(
-                    EFRecipeViewerJeiCategory.ELECTRIC_TYPE,
-                    EFTierManager.listClient(EFMachineKind.FURNACE).levels());
+            registration.addRecipes(EFRecipeViewerJeiCategory.ELECTRIC_TYPE, onePage(EFMachineKind.FURNACE));
         }
+    }
+
+    private static List<EFMachineTier> onePage(EFMachineKind kind) {
+        List<EFMachineTier> levels = EFTierManager.listClient(kind).levels();
+        return levels.isEmpty() ? List.of() : List.of(levels.get(0));
     }
 
     @Override
@@ -118,17 +120,46 @@ public final class EFJeiPlugin implements IModPlugin {
     }
 
     @Override
+    public void registerItemSubtypes(ISubtypeRegistration registration) {
+        IIngredientSubtypeInterpreter<ItemStack> interpreter = (stack, context) -> {
+            if (context == UidContext.Ingredient) {
+                return IIngredientSubtypeInterpreter.NONE;
+            }
+            return EvolvingMachineItem.levelOf(stack) + ":" + EvolvingMachineItem.moduleOf(stack).getSerializedName();
+        };
+        for (EFMachineKind kind : EFMachineKind.values()) {
+            registration.registerSubtypeInterpreter(EFItems.item(kind), interpreter);
+        }
+    }
+
+    @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addGuiContainerHandler(EvolvingMachineScreen.class, new IGuiContainerHandler<>() {
             @Override
             public List<Rect2i> getGuiExtraAreas(EvolvingMachineScreen screen) {
                 return screen.guiExtraAreas();
             }
+
+            @Override
+            public Collection<IGuiClickableArea> getGuiClickableAreas(EvolvingMachineScreen screen, double mouseX, double mouseY) {
+                IGuiClickableArea area = switch (screen.getMenu().kind()) {
+                    case FURNACE -> IGuiClickableArea.createBasic(78, 32, 28, 23, RecipeTypes.SMELTING, RecipeTypes.FUELING);
+                    case BLAST_FURNACE -> IGuiClickableArea.createBasic(78, 32, 28, 23, RecipeTypes.BLASTING, RecipeTypes.FUELING);
+                    case SMOKER -> IGuiClickableArea.createBasic(78, 32, 28, 23, RecipeTypes.SMOKING, RecipeTypes.FUELING);
+                    default -> null;
+                };
+                return area == null ? List.of() : List.of(area);
+            }
         });
         registration.addGuiContainerHandler(EvolvingBrewingStandScreen.class, new IGuiContainerHandler<>() {
             @Override
             public List<Rect2i> getGuiExtraAreas(EvolvingBrewingStandScreen screen) {
                 return screen.guiExtraAreas();
+            }
+
+            @Override
+            public Collection<IGuiClickableArea> getGuiClickableAreas(EvolvingBrewingStandScreen screen, double mouseX, double mouseY) {
+                return List.of(IGuiClickableArea.createBasic(97, 16, 14, 30, RecipeTypes.BREWING));
             }
         });
         addVanillaExtraAreas(registration, FurnaceScreen.class);
@@ -231,39 +262,68 @@ public final class EFJeiPlugin implements IModPlugin {
 
         @Override
         public void setRecipe(IRecipeLayoutBuilder builder, EFMachineTier recipe, IFocusGroup focuses) {
+            syncFocus(focuses);
+            EFMachineTier shown = shownTier(recipe);
+            List<EFMachineTier> levels = EFTierManager.listClient(pageKind()).levels();
             if (module.installed()) {
                 var list = EFTierManager.listClient(kind);
                 var cost = module == EFEnergyModule.GENERATOR ? list.generatorCost() : list.electricCost();
                 int slotX = EFRecipeViewer.MODULE_ITEMS_X;
+                int index = 0;
                 for (var item : cost.items()) {
                     ItemStack stack = item.displayStack();
                     if (stack.isEmpty()) {
                         continue;
                     }
-                    builder.addSlot(RecipeIngredientRole.INPUT, slotX, EFRecipeViewer.COST_Y).addItemStack(stack);
+                    builder.addSlot(RecipeIngredientRole.INPUT, slotX, EFRecipeViewer.COST_Y)
+                            .setSlotName("cost" + index)
+                            .addItemStack(stack);
                     slotX += EFRecipeViewer.SLOT_STEP;
+                    index++;
                 }
             } else {
+                int maxCosts = 0;
+                for (EFMachineTier tier : levels) {
+                    maxCosts = Math.max(maxCosts, tier.upgradeCost().items().size());
+                }
                 int slotX = EFRecipeViewer.COST_X;
-                for (var item : recipe.upgradeCost().items()) {
-                    ItemStack stack = item.displayStack();
-                    if (stack.isEmpty()) {
+                for (int index = 0; index < maxCosts; index++) {
+                    ItemStack seed = costAt(shown, index);
+                    if (seed.isEmpty()) {
+                        seed = firstCost(levels, index);
+                    }
+                    if (seed.isEmpty()) {
                         continue;
                     }
-                    builder.addSlot(RecipeIngredientRole.INPUT, slotX, EFRecipeViewer.COST_Y).addItemStack(stack);
+                    builder.addSlot(RecipeIngredientRole.INPUT, slotX, EFRecipeViewer.COST_Y)
+                            .setSlotName("cost" + index)
+                            .addItemStack(seed);
                     slotX += EFRecipeViewer.SLOT_STEP;
                 }
             }
-            builder.addSlot(RecipeIngredientRole.OUTPUT, EFRecipeViewer.MACHINE_X, EFRecipeViewer.COST_Y)
-                    .addItemStack(EvolvingMachineItem.withLevel(EFItems.item(kind), recipe.level()));
+            var result = builder.addSlot(RecipeIngredientRole.OUTPUT, EFRecipeViewer.MACHINE_X, EFRecipeViewer.COST_Y)
+                    .setSlotName("result");
+            for (EFMachineTier tier : levels) {
+                result.addItemStack(EvolvingMachineItem.withLevel(EFItems.item(pageKind()), tier.level()));
+            }
+        }
+
+        @Override
+        public void onDisplayedIngredientsUpdate(EFMachineTier recipe, List<IRecipeSlotDrawable> slots, IFocusGroup focuses) {
+            showTier(slots, shownTier(recipe));
         }
 
         @Override
         public void draw(EFMachineTier recipe, IRecipeSlotsView slots, GuiGraphics graphics, double mouseX, double mouseY) {
+            EFMachineTier tier = EFRecipeViewer.current(pageKind());
+            if (tier == null) {
+                tier = recipe;
+            }
+            showTier(slots.getSlotViews(), tier);
             if (module.installed()) {
-                EFRecipeViewer.drawModule(graphics, Minecraft.getInstance().font, module, recipe, mouseX, mouseY, false);
+                EFRecipeViewer.drawModule(graphics, Minecraft.getInstance().font, module, tier, mouseX, mouseY, false);
             } else {
-                EFRecipeViewer.draw(graphics, Minecraft.getInstance().font, kind, recipe, mouseX, mouseY, false);
+                EFRecipeViewer.draw(graphics, Minecraft.getInstance().font, kind, tier, mouseX, mouseY, false);
             }
         }
 
@@ -287,18 +347,83 @@ public final class EFJeiPlugin implements IModPlugin {
             if (input.getType() != InputConstants.Type.MOUSE || input.getValue() != 0) {
                 return false;
             }
-            showNeighbor(recipe, direction);
+            EFRecipeViewer.cycle(pageKind(), direction, Screen.hasShiftDown());
             return true;
         }
 
-        private void showNeighbor(EFMachineTier recipe, int direction) {
-            EFMachineTier next = EFRecipeViewer.neighbor(kind, recipe, direction, Screen.hasShiftDown());
-            if (next == null || next.level() == recipe.level() || runtime == null) {
-                return;
+        private EFMachineKind pageKind() {
+            return module.installed() ? EFMachineKind.FURNACE : kind;
+        }
+
+        private void syncFocus(IFocusGroup focuses) {
+            focuses.getItemStackFocuses().forEach(focus -> {
+                ItemStack stack = focus.getTypedValue().getIngredient();
+                if (stack.getItem() instanceof EvolvingMachineItem) {
+                    EFRecipeViewer.focusLevel(pageKind(), EvolvingMachineItem.levelOf(stack));
+                }
+            });
+        }
+
+        private EFMachineTier shownTier(EFMachineTier fallback) {
+            EFMachineTier tier = EFRecipeViewer.current(pageKind());
+            return tier == null ? fallback : tier;
+        }
+
+        private void showTier(Iterable<? extends IRecipeSlotView> slots, EFMachineTier tier) {
+            List<ItemStack> costs = currentCosts(tier);
+            for (var view : slots) {
+                if (!(view instanceof IRecipeSlotDrawable drawable)) {
+                    continue;
+                }
+                String name = view.getSlotName().orElse("");
+                drawable.clearDisplayOverrides();
+                var overrides = drawable.createDisplayOverrides();
+                if (name.equals("result")) {
+                    overrides.addItemStack(EvolvingMachineItem.withLevel(EFItems.item(pageKind()), tier.level()));
+                } else if (name.startsWith("cost")) {
+                    int index = Integer.parseInt(name.substring(4));
+                    if (index >= 0 && index < costs.size() && !costs.get(index).isEmpty()) {
+                        overrides.addItemStack(costs.get(index));
+                    }
+                }
             }
-            ItemStack stack = EvolvingMachineItem.withLevel(EFItems.item(kind), next.level());
-            runtime.getRecipesGui().show(helpers.getFocusFactory().createFocus(
-                    RecipeIngredientRole.OUTPUT, VanillaTypes.ITEM_STACK, stack));
+        }
+
+        private static ItemStack costAt(EFMachineTier tier, int index) {
+            var items = tier.upgradeCost().items();
+            if (index < 0 || index >= items.size()) {
+                return ItemStack.EMPTY;
+            }
+            return items.get(index).displayStack();
+        }
+
+        private static ItemStack firstCost(List<EFMachineTier> levels, int index) {
+            for (EFMachineTier tier : levels) {
+                ItemStack stack = costAt(tier, index);
+                if (!stack.isEmpty()) {
+                    return stack;
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        private List<ItemStack> currentCosts(EFMachineTier tier) {
+            List<ItemStack> costs = new ArrayList<>();
+            if (module.installed()) {
+                var list = EFTierManager.listClient(kind);
+                var cost = module == EFEnergyModule.GENERATOR ? list.generatorCost() : list.electricCost();
+                for (var item : cost.items()) {
+                    ItemStack stack = item.displayStack();
+                    if (!stack.isEmpty()) {
+                        costs.add(stack);
+                    }
+                }
+            } else {
+                for (var item : tier.upgradeCost().items()) {
+                    costs.add(item.displayStack());
+                }
+            }
+            return costs;
         }
 
         @Override
